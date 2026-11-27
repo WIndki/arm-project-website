@@ -17,6 +17,7 @@
     turnPill: document.getElementById("pg-turn-pill"),
     reasoner: document.getElementById("zone-reasoner"),
     harness: document.getElementById("zone-harness"),
+    memorizer: document.getElementById("zone-memorizer"),
     lock: document.getElementById("zone-lock"),
     ctxVal: document.getElementById("pg-ctx-val"),
     ctxBar: document.getElementById("pg-ctx-bar"),
@@ -151,7 +152,7 @@
 
   function formatReplyHtml(replyText, noteText) {
     const note = noteText ? ` <span style="color:var(--ink-3);font-size:12.5px;">${noteText}</span>` : "";
-    return `<strong>Reply:</strong> ${replyText}${note}`;
+    return `<span><strong>Reply:</strong> ${replyText}${note}</span>`;
   }
 
   // Opening 6-step replayable timeline (paper-native τ/e/s/prov/Δ identifiers + plain English explanations)
@@ -190,42 +191,42 @@
         step: 1, mode: "active", snap: base, userText: uMsg, turnTag: "Turn #3–4",
         fgHtml: formatReplyHtml(init.trajectories[2].reply, "· answered immediately"),
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: "s1",
-        zone: "reasoner", gateOk: true, gateMsg: "Provenance verification passed",
+        zone: "reasoner", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: "Step 1/6 · Foreground Reply", pulse: "input", blocked: false,
         bgCaption: "Step 1 · User sends a message and Foreground Reasoner responds immediately"
       },
       {
         step: 2, mode: "active", snap: f2Snap, userText: uMsg, turnTag: "Turn #3–4", fgHtml: rReply,
         stagingTrajIds: ["τ3", "τ4"], stagingEpIds: [], tracedSemId: null,
-        zone: "traj", zoneCls: "stage-lit", gateOk: true, gateMsg: "Provenance verification passed",
+        zone: "traj", zoneCls: "stage-lit", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: "Step 2/6 · Trajectory Logged", pulse: "record", pulseTarget: "τ4", blocked: true,
         bgCaption: "Step 2 · Harness logs the conversation turn into Level 1 Trajectory (τ3, τ4)"
       },
       {
         step: 3, mode: "active", snap: f3Snap, userText: uMsg, turnTag: "Turn #3–4", fgHtml: rReply,
         stagingTrajIds: ["τ3", "τ4"], stagingEpIds: ["e2", "e3"], tracedSemId: null,
-        zone: "ep", zoneCls: "stage-lit-green", gateOk: true, gateMsg: "Provenance verification passed",
+        zone: "ep", zoneCls: "stage-lit-green", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: "Step 3/6 · Episodic Events", pulse: null, blocked: true,
         bgCaption: "Step 3 · Background Memorizer summarizes τ3, τ4 into append-only Episodic events (e2, e3)"
       },
       {
         step: 4, mode: "active", snap: f4Snap, userText: uMsg, turnTag: "Turn #3–4", fgHtml: rReply,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: "s2",
-        zone: "sem", zoneCls: "stage-lit", gateOk: true, gateMsg: "Provenance verification passed",
+        zone: "sem", zoneCls: "stage-lit", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: "Step 4/6 · Semantic Revision", pulse: null, blocked: true,
         bgCaption: "Step 4 · Background Memorizer marks s1 superseded and creates active s2 with prov(e2, e3)"
       },
       {
         step: 5, mode: "active", snap: f5Snap, userText: uMsg, turnTag: "Turn #3–4", fgHtml: rReply,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: "s2",
-        zone: null, gateOk: true, gateMsg: "Verified s1 superseded by s2", flash: "gate-green",
+        zone: null, gateOk: true, gateMsg: "Verified: s1 → s2", flash: "gate-green",
         bgStatus: "Step 5/6 · Verified", pulse: null, blocked: true,
         bgCaption: "Step 5 · Harness verifies provenance links (s2 → e2, e3 → τ3, τ4) before committing"
       },
       {
         step: 6, mode: "all-done", snap: f6Snap, userText: uMsg, turnTag: "Turn #3–4", fgHtml: rReply,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: "s2",
-        zone: null, gateOk: true, gateMsg: "Provenance verification passed", flash: "delta-green",
+        zone: null, gateOk: true, gateMsg: "Provenance verified", flash: "delta-green",
         bgStatus: "Idle · Ready", pulse: "sync", blocked: false,
         bgCaption: "Incremental Compression · Click any Semantic Memory card or step (1–6) to explore"
       }
@@ -266,6 +267,7 @@
       commits: 2,
       rejects: 0,
       tracedSemId: null,
+      loggedTrajId: null,
       stagingTrajIds: [],
       stagingEpIds: [],
       rejectedTempCard: null,
@@ -362,6 +364,7 @@
     state.stagingTrajIds = [...(frame.stagingTrajIds || [])];
     state.stagingEpIds = [...(frame.stagingEpIds || [])];
     state.tracedSemId = frame.tracedSemId || null;
+    if (performance.now() >= holdQueryUntil) state.loggedTrajId = null;
     state.rejectedTempCard = frame.rejectedTempCard ? { ...frame.rejectedTempCard } : null;
     state.bgStatusText = frame.bgStatus || "Idle · Ready";
     state.lastAddedIds = new Set(silent ? [] : (frame.addedIds || []));
@@ -419,7 +422,8 @@
     if (state.mode === "incontext") {
       return Math.min(96, 22 + state.trajectories.length * 7 + state.semantic.length * 5);
     }
-    return Math.min(42, 18 + Math.min(4, state.deltas.length) * 4);
+    const activeCount = state.semantic.filter(s => s.status === "active").length;
+    return Math.min(36, 20 + Math.min(5, activeCount) * 3);
   }
 
   function getTraceChain(semId) {
@@ -533,6 +537,7 @@
         const jump = evt.target.closest("[data-jump-sem]");
         const targetId = jump ? jump.dataset.jumpSem : btn.dataset.semId;
         state.tracedSemId = (!jump && state.tracedSemId === targetId) ? null : targetId;
+        state.loggedTrajId = null;
         clearZoneLights();
         renderCards(true);
       });
@@ -553,14 +558,17 @@
 
     const chips = [`<span class="w-chip task">Current Task</span>`];
     if (state.mode === "incontext") {
-      state.trajectories.slice(-4).forEach(t => chips.push(`<span class="w-chip coupled">Raw ${t.id}</span>`));
-      state.semantic.slice(-3).forEach(s => chips.push(`<span class="w-chip coupled">Edit ${s.id}</span>`));
+      state.trajectories.slice(-3).forEach(t => chips.push(`<span class="w-chip coupled">Raw ${t.id}</span>`));
+      state.semantic.slice(-2).forEach(s => chips.push(`<span class="w-chip coupled">Edit ${s.id}</span>`));
     } else {
-      state.deltas.slice(-3).forEach(d => chips.push(`<span class="w-chip delta">Δ ${d}</span>`));
+      state.deltas.slice(-2).forEach(d => {
+        const isSup = d.includes("superseded");
+        chips.push(`<span class="w-chip delta ${isSup ? "sup" : ""}">Δ ${d}</span>`);
+      });
     }
     el.workingSlots.innerHTML = chips.join("");
 
-    el.deltaList.innerHTML = state.deltas.slice(-4).map(d => {
+    el.deltaList.innerHTML = state.deltas.slice(-2).map(d => {
       const isSup = d.includes("superseded");
       return `<span class="delta-pill ${isSup ? "sup" : ""}">${d}</span>`;
     }).join("");
@@ -584,7 +592,10 @@
     const restTrajs = trPinnedSet.size ? revTrajs.filter(t => !trPinnedSet.has(t.id)) : revTrajs;
     el.trajDock.hidden = dockTrajs.length === 0;
     el.trajDock.innerHTML = dockTrajs.map(t => trajCardHtml(t, "traced")).join("");
-    el.trajList.innerHTML = restTrajs.map(t => trajCardHtml(t, tracing ? "dimmed" : "")).join("");
+    el.trajList.innerHTML = restTrajs.map(t => {
+      const cls = t.id === state.loggedTrajId ? "logged" : (tracing ? "dimmed" : "");
+      return trajCardHtml(t, cls);
+    }).join("");
     el.trajDock.parentElement.classList.toggle("has-dock", !el.trajDock.hidden);
 
     const revEps = state.episodic.slice().reverse();
@@ -636,9 +647,21 @@
     };
   }
 
-  function sCurvePath(x1, y1, x2, y2) {
-    const mx = (x1 + x2) / 2;
-    return `M${x1.toFixed(1)},${y1.toFixed(1)} C${mx.toFixed(1)},${y1.toFixed(1)} ${mx.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+  function smoothWirePath(x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.abs(dx);
+    if (Math.abs(dy) < 2 || dist < 18) {
+      return `M${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)}`;
+    }
+    const dir = dx > 0 ? 1 : -1;
+    // 末端保留至少 8px 水平直线段，避免曲线在箭头处弯折，同时保持平滑贝塞尔弧度
+    const startStub = Math.min(4, dist * 0.1);
+    const endStub = Math.min(10, Math.max(8, dist * 0.16));
+    const sx = x1 + dir * startStub;
+    const ex = x2 - dir * endStub;
+    const mx = (sx + ex) / 2;
+    return `M${x1.toFixed(1)},${y1.toFixed(1)} H${sx.toFixed(1)} C${mx.toFixed(1)},${y1.toFixed(1)} ${mx.toFixed(1)},${y2.toFixed(1)} ${ex.toFixed(1)},${y2.toFixed(1)} H${x2.toFixed(1)}`;
   }
 
   function drawWires() {
@@ -648,17 +671,17 @@
     el.wires.setAttribute("viewBox", `0 0 ${sr.width} ${sr.height}`);
 
     let svg = `<defs>
-      <marker id="pg-arrow-blue" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto">
-        <path d="M0,1 L9,5 L0,9 L2.2,5 Z" fill="var(--blue)"/>
+      <marker id="pg-arrow-blue" viewBox="0 0 10 10" refX="7.8" refY="5" markerWidth="5.4" markerHeight="5.4" orient="auto">
+        <path d="M0,1.2 L9,5 L0,8.8 L2.2,5 Z" fill="var(--blue)"/>
       </marker>
-      <marker id="pg-arrow-green" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto">
-        <path d="M0,1 L9,5 L0,9 L2.2,5 Z" fill="var(--green)"/>
+      <marker id="pg-arrow-green" viewBox="0 0 10 10" refX="7.8" refY="5" markerWidth="5.4" markerHeight="5.4" orient="auto">
+        <path d="M0,1.2 L9,5 L0,8.8 L2.2,5 Z" fill="var(--green)"/>
       </marker>
-      <marker id="pg-arrow-amber" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto">
-        <path d="M0,1 L9,5 L0,9 L2.2,5 Z" fill="var(--amber)"/>
+      <marker id="pg-arrow-amber" viewBox="0 0 10 10" refX="7.8" refY="5" markerWidth="5.4" markerHeight="5.4" orient="auto">
+        <path d="M0,1.2 L9,5 L0,8.8 L2.2,5 Z" fill="var(--amber)"/>
       </marker>
-      <marker id="pg-arrow-red" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-        <path d="M0,1 L9,5 L0,9 L2.2,5 Z" fill="var(--red)"/>
+      <marker id="pg-arrow-red" viewBox="0 0 10 10" refX="7.8" refY="5" markerWidth="5.6" markerHeight="5.6" orient="auto">
+        <path d="M0,1.2 L9,5 L0,8.8 L2.2,5 Z" fill="var(--red)"/>
       </marker>
     </defs>`;
 
@@ -674,11 +697,11 @@
           const cEp = cardAnchor(el.epDock.querySelector(`[data-card-id="ep-${eid}"]`), sr);
           if (cEp) {
             drewSemBranch = true;
-            svg += `<path class="wire-glow" stroke="var(--blue)" marker-end="url(#pg-arrow-blue)" d="${sCurvePath(cSem.left, cSem.y, cEp.right + 5, cEp.y)}"/>`;
+            svg += `<path class="wire-glow" stroke="var(--blue)" marker-end="url(#pg-arrow-blue)" d="${smoothWirePath(cSem.left, cSem.y, cEp.right + 4, cEp.y)}"/>`;
           }
         });
         if (drewSemBranch) {
-          svg += `<circle cx="${cSem.left.toFixed(1)}" cy="${cSem.y.toFixed(1)}" r="4.2" fill="var(--blue)" stroke="var(--panel)" stroke-width="1.8"/>`;
+          svg += `<circle cx="${cSem.left.toFixed(1)}" cy="${cSem.y.toFixed(1)}" r="3.8" fill="var(--blue)" stroke="var(--panel)" stroke-width="1.6"/>`;
         }
       }
     }
@@ -694,30 +717,30 @@
         const cTr = cardAnchor(el.trajDock.querySelector(`[data-card-id="traj-${tid}"]`), sr);
         if (cTr) {
           drewEpBranch = true;
-          svg += `<path class="wire-glow" stroke="var(--green)" marker-end="url(#pg-arrow-green)" d="${sCurvePath(cEp.left, cEp.y, cTr.right + 5, cTr.y)}"/>`;
+          svg += `<path class="wire-glow" stroke="var(--green)" marker-end="url(#pg-arrow-green)" d="${smoothWirePath(cEp.left, cEp.y, cTr.right + 4, cTr.y)}"/>`;
         }
       });
       if (drewEpBranch) {
-        svg += `<circle cx="${cEp.left.toFixed(1)}" cy="${cEp.y.toFixed(1)}" r="4.2" fill="var(--green)" stroke="var(--panel)" stroke-width="1.8"/>`;
+        svg += `<circle cx="${cEp.left.toFixed(1)}" cy="${cEp.y.toFixed(1)}" r="3.8" fill="var(--green)" stroke="var(--panel)" stroke-width="1.6"/>`;
       }
     });
 
-    // 3. Superseded ──▶ Replacement orthogonal rail in L3 right gutter
+    // 3. Superseded ──▶ Replacement smooth rounded rail in L3 right gutter
     if (chain && chain.peerId) {
       const oldId = chain.sem.replacedBy ? chain.sem.id : chain.peerId;
       const newId = chain.sem.replacedBy ? chain.peerId : chain.sem.id;
       const cOld = cardAnchor(el.semDock.querySelector(`[data-card-id="sem-${oldId}"]`), sr);
       const cNew = cardAnchor(el.semDock.querySelector(`[data-card-id="sem-${newId}"]`), sr);
       if (cOld && cNew) {
-        const startX = cOld.right + 2;
-        const endX = cNew.right + 5;
-        const railX = Math.max(cOld.right, cNew.right) + 24;
+        const startX = cOld.right + 1;
+        const endX = cNew.right + 4;
+        const railX = Math.max(cOld.right, cNew.right) + 25;
         const dy = cNew.y - cOld.y;
         const dir = dy < 0 ? -1 : 1;
-        const rad = Math.min(10, Math.abs(dy) / 2);
+        const rad = Math.max(0, Math.min(10, railX - endX - 8, Math.abs(dy) / 2));
         const railD = `M${startX.toFixed(1)},${cOld.y.toFixed(1)} H${(railX - rad).toFixed(1)} Q${railX.toFixed(1)},${cOld.y.toFixed(1)} ${railX.toFixed(1)},${(cOld.y + dir * rad).toFixed(1)} V${(cNew.y - dir * rad).toFixed(1)} Q${railX.toFixed(1)},${cNew.y.toFixed(1)} ${(railX - rad).toFixed(1)},${cNew.y.toFixed(1)} H${endX.toFixed(1)}`;
         svg += `<path class="wire-replace" stroke="var(--amber)" marker-end="url(#pg-arrow-amber)" d="${railD}"/>`;
-        svg += `<circle cx="${startX.toFixed(1)}" cy="${cOld.y.toFixed(1)}" r="3.8" fill="var(--amber)" stroke="var(--panel)" stroke-width="1.6"/>`;
+        svg += `<circle cx="${startX.toFixed(1)}" cy="${cOld.y.toFixed(1)}" r="3.6" fill="var(--amber)" stroke="var(--panel)" stroke-width="1.6"/>`;
       }
     }
 
@@ -731,44 +754,103 @@
       const cReas = cardAnchor(el.reasoner, sr);
       if (cUser && cReas) {
         const y = (cUser.y + cReas.y) / 2;
-        svg += `<path class="wire-glow" stroke="var(--blue)" marker-end="url(#pg-arrow-blue)" d="${sCurvePath(cUser.right + 1, y, cReas.left - 5, y)}"/>`;
-        svg += `<circle cx="${(cUser.right + 1).toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="var(--blue)" stroke="var(--panel)" stroke-width="1.8"/>`;
+        svg += `<path class="wire-short" stroke="var(--blue)" marker-end="url(#pg-arrow-blue)" d="M${cUser.right.toFixed(1)},${y.toFixed(1)} H${(cReas.left - 3).toFixed(1)}"/>`;
+        svg += `<circle cx="${cUser.right.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="var(--blue)" stroke="var(--panel)" stroke-width="1.6"/>`;
       }
     } else if (activePulse && activePulse.kind === "record") {
       const cReas = cardAnchor(el.reasoner, sr);
-      const trajNode = el.trajDock.querySelector(`[data-card-id="traj-${activePulse.targetId}"]`)
-        || el.trajList.querySelector(`[data-card-id="traj-${activePulse.targetId}"]`);
-      const cTr = cardAnchor(trajNode || el.colTraj, sr);
-      if (cReas && cTr) {
-        const sx = Math.max(cReas.left + 28, Math.min(cReas.right - 28, cTr.cx));
-        const sy = cReas.bottom + 2;
-        const ex = cTr.cx;
-        const ey = cTr.top - 5;
-        const my = (sy + ey) / 2;
-        const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${my.toFixed(1)} ${ex.toFixed(1)},${my.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
-        svg += `<path class="wire-glow" stroke="var(--blue)" marker-end="url(#pg-arrow-blue)" d="${d}"/>`;
-        svg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4" fill="var(--blue)" stroke="var(--panel)" stroke-width="1.8"/>`;
+      const cMem = cardAnchor(el.memorizer, sr);
+      const cColTraj = cardAnchor(el.colTraj, sr);
+      const dockNode = el.trajDock.querySelector(`[data-card-id="traj-${activePulse.targetId}"]`);
+      const listNode = !dockNode ? el.trajList.querySelector(`[data-card-id="traj-${activePulse.targetId}"]`) : null;
+      let targetNode = dockNode || listNode || el.colTraj;
+      let cTr = cardAnchor(targetNode, sr);
+      if (listNode && cTr) {
+        const cList = cardAnchor(el.trajList, sr);
+        if (cList && (cTr.y < cList.top + 8 || cTr.y > cList.bottom - 8)) {
+          cTr = null;
+        }
+      }
+      if (cReas && cMem && cColTraj && cTr) {
+        // 沿顶栏与 Memorizer 之间的水平空白缝及 Memorizer 左侧空白走廊走线，避免遮挡任何文字与置顶卡片
+        const sx = cReas.left + 32;
+        const sy = cReas.bottom + 1;
+        const gapY = (cReas.bottom + cMem.top) / 2;
+        const railX = (cMem.left + cColTraj.left) / 2;
+        const ex = cTr.left - 4;
+        const ey = cTr.y;
+        if (sx > railX + 20 && cMem.top > cReas.bottom + 4) {
+          const r1 = Math.max(0, Math.min(6, gapY - sy));
+          const r2 = Math.max(0, Math.min(10, (sx - railX - r1) / 2, (ey - gapY) / 2));
+          const r3 = Math.max(0, Math.min(10, ex - railX - 8, (ey - gapY - r2) / 2));
+          const d = [
+            `M${sx.toFixed(1)},${sy.toFixed(1)}`,
+            `V${(gapY - r1).toFixed(1)}`,
+            `Q${sx.toFixed(1)},${gapY.toFixed(1)} ${(sx - r1).toFixed(1)},${gapY.toFixed(1)}`,
+            `H${(railX + r2).toFixed(1)}`,
+            `Q${railX.toFixed(1)},${gapY.toFixed(1)} ${railX.toFixed(1)},${(gapY + r2).toFixed(1)}`,
+            `V${(ey - r3).toFixed(1)}`,
+            `Q${railX.toFixed(1)},${ey.toFixed(1)} ${(railX + r3).toFixed(1)},${ey.toFixed(1)}`,
+            `H${ex.toFixed(1)}`
+          ].join(" ");
+          svg += `<path class="wire-glow" stroke="var(--blue)" marker-end="url(#pg-arrow-blue)" d="${d}"/>`;
+          svg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.8" fill="var(--blue)" stroke="var(--panel)" stroke-width="1.6"/>`;
+        } else {
+          const fbSx = Math.max(cReas.left + 28, Math.min(cReas.right - 28, cTr.cx));
+          const fbEy = cTr.top - 4;
+          const my = (sy + fbEy) / 2;
+          const d = `M${fbSx.toFixed(1)},${sy.toFixed(1)} C${fbSx.toFixed(1)},${my.toFixed(1)} ${cTr.cx.toFixed(1)},${my.toFixed(1)} ${cTr.cx.toFixed(1)},${fbEy.toFixed(1)}`;
+          svg += `<path class="wire-glow" stroke="var(--blue)" marker-end="url(#pg-arrow-blue)" d="${d}"/>`;
+          svg += `<circle cx="${fbSx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.8" fill="var(--blue)" stroke="var(--panel)" stroke-width="1.6"/>`;
+        }
       }
     } else if (activePulse && activePulse.kind === "sync") {
       const cHar = cardAnchor(el.harness, sr);
       const cReas = cardAnchor(el.reasoner, sr);
+      const cDelta = cardAnchor(el.deltaBox, sr);
+      const cWork = cardAnchor(el.workingSlots, sr);
       if (cHar && cReas) {
-        const y = cHar.bottom - 34;
-        svg += `<path class="wire-glow" stroke="var(--green)" marker-end="url(#pg-arrow-green)" d="${sCurvePath(cHar.left - 1, y, cReas.right + 5, y)}"/>`;
-        svg += `<circle cx="${(cHar.left - 1).toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="var(--green)" stroke="var(--panel)" stroke-width="1.8"/>`;
+        const y = (cDelta && cWork) ? (cDelta.y + cWork.y) / 2 : (cHar.bottom - 30);
+        svg += `<path class="wire-short" stroke="var(--green)" marker-end="url(#pg-arrow-green)" d="M${cHar.left.toFixed(1)},${y.toFixed(1)} H${(cReas.right + 3).toFixed(1)}"/>`;
+        svg += `<circle cx="${cHar.left.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="var(--green)" stroke="var(--panel)" stroke-width="1.6"/>`;
       }
     } else if (activePulse && activePulse.kind === "reject") {
       const cHarZone = cardAnchor(el.harness, sr);
+      const cMem = cardAnchor(el.memorizer, sr);
+      const cColSem = cardAnchor(el.colSem, sr);
       const cBad = cardAnchor(el.semDock.querySelector(`[data-card-id="sem-bad"]`), sr);
-      if (cHarZone && cBad) {
-        const sx = Math.max(cHarZone.left + 28, Math.min(cHarZone.right - 28, cBad.cx));
-        const sy = cHarZone.bottom + 2;
-        const ex = cBad.cx;
-        const ey = cBad.top - 5;
-        const my = (sy + ey) / 2;
-        const rejectD = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${my.toFixed(1)} ${ex.toFixed(1)},${my.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
-        svg += `<path class="wire-glow" stroke="var(--red)" marker-end="url(#pg-arrow-red)" d="${rejectD}"/>`;
-        svg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4" fill="var(--red)" stroke="var(--panel)" stroke-width="1.8"/>`;
+      if (cHarZone && cMem && cColSem && cBad) {
+        // 镜像走线：沿水平空白缝及 Memorizer 右侧空白走廊指向被拒绝的候选卡片右侧
+        const sx = cHarZone.right - 32;
+        const sy = cHarZone.bottom + 1;
+        const gapY = (cHarZone.bottom + cMem.top) / 2;
+        const railX = (cColSem.right + cMem.right) / 2;
+        const ex = cBad.right + 4;
+        const ey = cBad.y;
+        if (railX > sx + 12 && cMem.top > cHarZone.bottom + 4) {
+          const r1 = Math.max(0, Math.min(6, gapY - sy));
+          const r2 = Math.max(0, Math.min(10, (railX - sx - r1) / 2, (ey - gapY) / 2));
+          const r3 = Math.max(0, Math.min(10, railX - ex - 8, (ey - gapY - r2) / 2));
+          const rejectD = [
+            `M${sx.toFixed(1)},${sy.toFixed(1)}`,
+            `V${(gapY - r1).toFixed(1)}`,
+            `Q${sx.toFixed(1)},${gapY.toFixed(1)} ${(sx + r1).toFixed(1)},${gapY.toFixed(1)}`,
+            `H${(railX - r2).toFixed(1)}`,
+            `Q${railX.toFixed(1)},${gapY.toFixed(1)} ${railX.toFixed(1)},${(gapY + r2).toFixed(1)}`,
+            `V${(ey - r3).toFixed(1)}`,
+            `Q${railX.toFixed(1)},${ey.toFixed(1)} ${(railX - r3).toFixed(1)},${ey.toFixed(1)}`,
+            `H${ex.toFixed(1)}`
+          ].join(" ");
+          svg += `<path class="wire-glow" stroke="var(--red)" marker-end="url(#pg-arrow-red)" d="${rejectD}"/>`;
+          svg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.8" fill="var(--red)" stroke="var(--panel)" stroke-width="1.6"/>`;
+        } else {
+          const fbSx = Math.max(cHarZone.left + 28, Math.min(cHarZone.right - 28, cBad.cx));
+          const fbEy = cBad.top - 4;
+          const my = (sy + fbEy) / 2;
+          const rejectD = `M${fbSx.toFixed(1)},${sy.toFixed(1)} C${fbSx.toFixed(1)},${my.toFixed(1)} ${cBad.cx.toFixed(1)},${my.toFixed(1)} ${cBad.cx.toFixed(1)},${fbEy.toFixed(1)}`;
+          svg += `<path class="wire-glow" stroke="var(--red)" marker-end="url(#pg-arrow-red)" d="${rejectD}"/>`;
+          svg += `<circle cx="${fbSx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.8" fill="var(--red)" stroke="var(--panel)" stroke-width="1.6"/>`;
+        }
       }
     }
 
@@ -861,7 +943,7 @@
     f5.commits += 1;
 
     const f6 = cloneSnapshot(f5);
-    f6.deltas.push(isConsolidate ? `${targetId} [+${newEp.id}]` : `${targetId} [active]`);
+    f6.deltas = [isConsolidate ? `${targetId} [+${newEp.id}]` : `${targetId} [active]`];
 
     const tList = newTrajs.map(t => t.id);
     const leadTurn = newTrajs[newTrajs.length - 1];
@@ -874,28 +956,28 @@
       {
         step: 1, mode: "active", snap: base, userText: uMsg, turnTag, fgHtml: fgStep1Html,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: null,
-        zone: "reasoner", gateOk: true, gateMsg: "All source links verified",
+        zone: "reasoner", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: "Step 1/6 · Foreground Reply", pulse: "input", blocked: false,
         bgCaption: `Step 1 · User sends a message and Foreground Reasoner replies immediately`
       },
       {
         step: 2, mode: "active", snap: f2, userText: uMsg, turnTag, fgHtml: fgLoggedHtml, addedIds: tList.map(id => `traj-${id}`),
         stagingTrajIds: tList, stagingEpIds: [], tracedSemId: null,
-        zone: "traj", zoneCls: "stage-lit", gateOk: true, gateMsg: "All source links verified",
+        zone: "traj", zoneCls: "stage-lit", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: `Step 2/6 · Recorded ${tList.join(", ")}`, pulse: "record", pulseTarget: leadTurn.id, blocked: true,
         bgCaption: `Step 2 · Harness logs the conversation turn into Level 1 Trajectory (${tList.join(", ")})`
       },
       {
         step: 3, mode: "active", snap: f3, userText: uMsg, turnTag, fgHtml: fgLoggedHtml, addedIds: [`ep-${newEp.id}`],
         stagingTrajIds: tList, stagingEpIds: [newEp.id], tracedSemId: null,
-        zone: "ep", zoneCls: "stage-lit-green", gateOk: true, gateMsg: "All source links verified",
+        zone: "ep", zoneCls: "stage-lit-green", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: `Step 3/6 · Episodic ${newEp.id}`, pulse: null, blocked: true,
         bgCaption: `Step 3 · Background Memorizer summarizes ${tList.join(", ")} into append-only event ${newEp.id}`
       },
       {
         step: 4, mode: "active", snap: f4, userText: uMsg, turnTag, fgHtml: fgLoggedHtml, addedIds: isConsolidate ? [] : [`sem-${targetId}`],
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: targetId,
-        zone: "sem", zoneCls: "stage-lit", gateOk: true, gateMsg: "All source links verified",
+        zone: "sem", zoneCls: "stage-lit", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: `Step 4/6 · Semantic ${targetId}`, pulse: null, blocked: true,
         bgCaption: isConsolidate
           ? `Step 4 · Background Memorizer links ${newEp.id} into ${targetId} (${fanCount} supporting events)`
@@ -904,14 +986,14 @@
       {
         step: 5, mode: "active", snap: f5, userText: uMsg, turnTag, fgHtml: fgLoggedHtml,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: targetId,
-        zone: null, gateOk: true, gateMsg: `Verified ${targetId} → ${newEp.id} → ${tList.join(", ")}`, flash: "gate-green",
+        zone: null, gateOk: true, gateMsg: `Verified: ${targetId} ← ${newEp.id}`, flash: "gate-green",
         bgStatus: "Step 5/6 · Verified", pulse: null, blocked: true,
         bgCaption: `Step 5 · Harness verifies every source link for ${targetId} and commits the update`
       },
       {
         step: 6, mode: "all-done", snap: f6, userText: uMsg, turnTag, fgHtml: fgLoggedHtml,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: targetId,
-        zone: null, gateOk: true, gateMsg: `Verified ${targetId} → ${newEp.id} → ${tList.join(", ")}`, flash: "delta-green",
+        zone: null, gateOk: true, gateMsg: `Verified: ${targetId} ← ${newEp.id}`, flash: "delta-green",
         bgStatus: `Synchronized ${targetId}`, pulse: "sync", blocked: false,
         bgCaption: `Step 6 · Harness sends only the changed semantic entry (${targetId}) back to Working Memory`
       }
@@ -998,49 +1080,48 @@
     f5.commits += 1;
 
     const f6 = cloneSnapshot(f5);
-    f6.deltas.push(`${prevRef.id} [superseded]`);
-    f6.deltas.push(`${newSemId} [active]`);
+    f6.deltas = [`${prevRef.id} [superseded]`, `${newSemId} [active]`];
 
     timeline = [
       {
         step: 1, mode: "active", snap: base, userText: uMsg, turnTag, fgHtml: fgStep1Html,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: prevRef.id,
-        zone: "reasoner", gateOk: true, gateMsg: "All source links verified",
+        zone: "reasoner", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: "Step 1/6 · Foreground Reply", pulse: "input", blocked: false,
         bgCaption: `Step 1 · User updates a preference and Foreground Reasoner replies immediately`
       },
       {
         step: 2, mode: "active", snap: f2, userText: uMsg, turnTag, fgHtml: fgLoggedHtml, addedIds: tList.map(id => `traj-${id}`),
         stagingTrajIds: tList, stagingEpIds: [], tracedSemId: null,
-        zone: "traj", zoneCls: "stage-lit", gateOk: true, gateMsg: "All source links verified",
+        zone: "traj", zoneCls: "stage-lit", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: `Step 2/6 · Recorded ${tList.join(", ")}`, pulse: "record", pulseTarget: leadTurn.id, blocked: true,
         bgCaption: `Step 2 · Harness appends the new turns (${tList.join(", ")}) to Level 1 Trajectory`
       },
       {
         step: 3, mode: "active", snap: f3, userText: uMsg, turnTag, fgHtml: fgLoggedHtml, addedIds: eList.map(id => `ep-${id}`),
         stagingTrajIds: tList, stagingEpIds: eList, tracedSemId: null,
-        zone: "ep", zoneCls: "stage-lit-green", gateOk: true, gateMsg: "All source links verified",
+        zone: "ep", zoneCls: "stage-lit-green", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: `Step 3/6 · Episodic ${eList.join(", ")}`, pulse: null, blocked: true,
         bgCaption: `Step 3 · Background Memorizer appends ${eList.join(", ")} to append-only Episodic Memory`
       },
       {
         step: 4, mode: "active", snap: f4, userText: uMsg, turnTag, fgHtml: fgLoggedHtml, addedIds: [`sem-${newSemId}`],
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: newSemId,
-        zone: "sem", zoneCls: "stage-lit", gateOk: true, gateMsg: "All source links verified",
+        zone: "sem", zoneCls: "stage-lit", gateOk: true, gateMsg: "Provenance verified",
         bgStatus: `Step 4/6 · ${prevRef.id} → ${newSemId}`, pulse: null, blocked: true,
         bgCaption: `Step 4 · Revise memory status: ${prevRef.id} marked superseded, ${newSemId} added as active`
       },
       {
         step: 5, mode: "active", snap: f5, userText: uMsg, turnTag, fgHtml: fgLoggedHtml,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: newSemId,
-        zone: null, gateOk: true, gateMsg: `Verified ${prevRef.id} superseded by ${newSemId}`, flash: "gate-green",
+        zone: null, gateOk: true, gateMsg: `Verified: ${prevRef.id} → ${newSemId}`, flash: "gate-green",
         bgStatus: "Step 5/6 · Verified", pulse: null, blocked: true,
         bgCaption: `Step 5 · Harness verifies the status revision and all source pointers`
       },
       {
         step: 6, mode: "all-done", snap: f6, userText: uMsg, turnTag, fgHtml: fgLoggedHtml,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: newSemId,
-        zone: null, gateOk: true, gateMsg: `Verified ${prevRef.id} superseded by ${newSemId}`, flash: "delta-green",
+        zone: null, gateOk: true, gateMsg: `Verified: ${prevRef.id} → ${newSemId}`, flash: "delta-green",
         bgStatus: `Replaced ${prevRef.id} → ${newSemId}`, pulse: "sync", blocked: false,
         bgCaption: `Step 6 · Harness synchronizes ${prevRef.id} [superseded] & ${newSemId} [active] to Working Memory`
       }
@@ -1055,7 +1136,7 @@
     const midBg = timelineIdx < timeline.length - 1;
     const frame = timeline[timelineIdx];
     if (state.mode === "sync" && midBg && frame && frame.blocked) {
-      syncForegroundState(frame, null, null, `<strong style="color:var(--amber)">Blocked by ARM-Sync:</strong> Foreground Reasoner waits for pending memory updates to commit before answering.`);
+      syncForegroundState(frame, null, null, `<span><strong style="color:var(--amber)">Blocked by ARM-Sync:</strong> Foreground Reasoner waits for pending memory updates to commit before answering.</span>`);
       return;
     }
 
@@ -1086,11 +1167,16 @@
     const newTraj = { id: tMeta.id, role: tMeta.role, text: question, reply: `${target.value} (via ${target.id})` };
     state.trajectories.push(newTraj);
     state.lastAddedIds.add(`traj-${newTraj.id}`);
+    state.loggedTrajId = newTraj.id;
     if (preserveAsyncRun) {
       for (let k = timelineIdx; k < timeline.length; k += 1) {
         if (!timeline[k].snap.trajectories.some(x => x.id === newTraj.id)) {
           timeline[k].snap.trajectories.push({ ...newTraj });
         }
+      }
+    } else if (timeline.length > 0 && timeline[timelineIdx]) {
+      if (!timeline[timelineIdx].snap.trajectories.some(x => x.id === newTraj.id)) {
+        timeline[timelineIdx].snap.trajectories.push({ ...newTraj });
       }
     }
 
@@ -1105,11 +1191,13 @@
       lightStageZone("reasoner");
       if (el.bgLog) el.bgLog.textContent = `Reasoner retrieved ${target.id} and Harness logged ${newTraj.id} into Level 1 Trajectory`;
       renderCards(true);
-      triggerPulse("record", newTraj.id, 1100);
+      el.trajList.scrollTop = 0;
+      triggerPulse("record", newTraj.id, 1500);
       if (tourLoopActive) playFromCurrentStep();
     } else {
       renderCards(true);
-      triggerPulse("record", newTraj.id, 900);
+      el.trajList.scrollTop = 0;
+      triggerPulse("record", newTraj.id, 1100);
     }
   }
 
@@ -1137,7 +1225,7 @@
         step: 4, mode: "active", snap: cloneSnapshot(base), userText: uMsg, turnTag, fgHtml,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: null,
         rejectedTempCard: { text: "Meeting moved to Sunday 6:00 AM" },
-        zone: "sem", zoneCls: "stage-lit-red", gateOk: true, gateMsg: "Checking candidate sources…",
+        zone: "sem", zoneCls: "stage-lit-red", gateOk: true, gateMsg: "Verifying provenance…",
         bgStatus: "Step 4/6 · Candidate Proposed", pulse: null, blocked: false,
         bgCaption: "Step 4 · Background Memorizer proposes a semantic fact with no supporting trajectory"
       },
@@ -1154,7 +1242,7 @@
         step: 6, mode: "all-done", snap: cloneSnapshot(rejectedSnap), userText: uMsg, turnTag, fgHtml,
         stagingTrajIds: [], stagingEpIds: [], tracedSemId: regenId,
         rejectedTempCard: null,
-        zone: null, gateOk: true, gateMsg: "Valid state preserved · Regeneration verified", flash: "gate-green",
+        zone: null, gateOk: true, gateMsg: "Verified · state preserved", flash: "gate-green",
         bgStatus: "Idle · Ready", pulse: null, blocked: false,
         bgCaption: "Regeneration verified · Unverified fact never entered Semantic Memory or Working Memory"
       }
@@ -1230,6 +1318,7 @@
     stopPlayback();
     commitFinalFrameIfPending();
     state.tracedSemId = null;
+    state.loggedTrajId = null;
     clearZoneLights();
     renderCards(true);
   });
@@ -1261,6 +1350,7 @@
   });
 
   window.addEventListener("resize", () => drawWires());
+  el.trajList.addEventListener("scroll", () => drawWires());
   renderLayerFooter();
   state = makeInitialState();
   timeline = buildInitialTimeline();
